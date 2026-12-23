@@ -1,36 +1,48 @@
-# ResumePilot
+## MCP server
 
-A small Chrome extension that helps fill in job application forms from your resume.
+`mcp_server/resumepilot_mcp_server.py` exposes ResumePilot's resume retrieval as an MCP tool, `retrieve_resume_facts(query, top_k)`. It calls the backend's `POST /retrieve` route over HTTP with:
 
-> **Just a learning project.** I built this casually to learn how browser extensions, RAG and LLM apps fit together. It's not polished or production-ready, it has only been tried on a few forms (mostly Workday), and it will probably break on some sites. Use it at your own risk and always review what it fills in.
+- input validation (non-empty query, `top_k` between 1 and 20)
+- retries with exponential backoff for timeouts, connection errors, 429 and 5xx
+- no retry for other 4xx errors, which are the caller's fault
+- readable error messages returned to the MCP client
 
-## What it does
+### Setup
 
-1. The extension scans the application form on the page (labels, field types, dropdown options).
-2. It sends those fields to a small local backend.
-3. The backend looks up the most relevant parts of your resume and asks an LLM for answers.
-4. A few sensitive fields (gender, race, visa, salary and similar) are blocked in code and never filled.
-5. The extension fills in the rest and highlights them in green. It **never submits** the form, so you check everything yourself.
+```bash
+pip install fastembed httpx pytest "mcp[cli]<2"
+```
 
-If your resume doesn't say something, the field is left empty and nothing is guessed.
+The `<2` pin is needed: the server uses the `FastMCP` API from mcp 1.x.
 
-## Rough setup
-
-You'll need Python and Chrome, plus an NVIDIA API key (or edit `llm.py` to use another provider).
+1. Create `backend/.env` with `NVIDIA_API_KEY` and `NVIDIA_MODEL` (used only by `/fill`).
+2. Put your resume LaTeX in `backend/resume.txt`.
+3. Build the index (embeddings run locally with `BAAI/bge-small-en-v1.5`, so no embedding API key is needed):
 
 ```bash
 cd backend
-pip install -r requirements.txt
-cp .env.example .env        # then add your own key
-# put your resume text in backend/resume.txt
-python rag.py build         # builds the search index from your resume
-python -m uvicorn main:app --reload --port 8000
+python rag.py build
 ```
 
-Then open `chrome://extensions`, turn on Developer mode, click **Load unpacked**, and pick this folder. Open an application page and press F5 once.
+### Run
 
-## Notes
+```bash
+# terminal 1
+cd backend
+python -m uvicorn main:app
 
-- Your resume text and the form fields are sent to the LLM provider, so don't use it with anything you wouldn't want to share with them.
-- `resume.txt`, `.env` and the generated index stay on your machine and are not in this repo.
-- Ideas I may try later: more sites (Greenhouse, Lever), multi-entry sections like education and experience, and resume upload.
+# terminal 2
+cd mcp_server
+npx @modelcontextprotocol/inspector python resumepilot_mcp_server.py
+```
+
+In the Inspector, connect, open Tools, and run `retrieve_resume_facts`. Stop the backend and run it again to see the retries and the final error.
+
+### Tests
+
+```bash
+cd mcp_server
+pytest -q
+```
+
+The six tests use a mocked backend and cover success, recovery after transient errors, giving up after the maximum attempts, network errors, no retry on a 422, and invalid JSON.
