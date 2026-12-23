@@ -5,18 +5,29 @@ import json
 import numpy as np
 from dotenv import load_dotenv
 from openai import OpenAI
+from fastembed import TextEmbedding
 
 load_dotenv()
 
+# Still used by main.py for the /fill chat completions.
 client = OpenAI(
     base_url="https://integrate.api.nvidia.com/v1",
     api_key=os.environ["NVIDIA_API_KEY"],
 )
-EMBED_MODEL = os.environ["NVIDIA_EMBED_MODEL"]
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RESUME_PATH = os.path.join(HERE, "resume.txt")
 INDEX_PATH = os.path.join(HERE, "index.json")
+
+LOCAL_EMBED_MODEL = "BAAI/bge-small-en-v1.5"
+_embedder = None
+
+
+def _get_embedder():
+    global _embedder
+    if _embedder is None:
+        _embedder = TextEmbedding(LOCAL_EMBED_MODEL)
+    return _embedder
 
 
 def clean_latex(t):
@@ -71,17 +82,10 @@ def chunk(text, max_chars=1200):
 
 
 def embed(texts, kind):
-    """kind is 'passage' for documents and 'query' for questions."""
-    out = []
-    for i in range(0, len(texts), 16):
-        r = client.embeddings.create(
-            model=EMBED_MODEL,
-            input=texts[i:i + 16],
-            encoding_format="float",
-            extra_body={"input_type": kind},
-        )
-        out += [d.embedding for d in r.data]
-    return out
+    """Local embeddings (no API). kind is 'passage' for documents and 'query' for questions."""
+    model = _get_embedder()
+    gen = model.query_embed(texts) if kind == "query" else model.passage_embed(texts)
+    return [v.tolist() for v in gen]
 
 
 def build_index():

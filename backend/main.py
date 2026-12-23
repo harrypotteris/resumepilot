@@ -4,7 +4,7 @@ import json
 import numpy as np
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from rag import client, embed, INDEX_PATH
 
@@ -42,6 +42,11 @@ Rules:
 class FillRequest(BaseModel):
     url: str
     fields: list[dict]
+
+
+class RetrieveRequest(BaseModel):
+    query: str = Field(min_length=1)
+    top_k: int = Field(default=5, ge=1, le=20)
 
 
 def load_index():
@@ -142,6 +147,20 @@ def fill(req: FillRequest):
             "confidence": a.get("confidence"),
         })
     return {"received": len(req.fields), "answers": answers}
+
+
+@app.post("/retrieve")
+def retrieve(req: RetrieveRequest):
+    """Return the resume chunks most similar to the query (used by the MCP server)."""
+    try:
+        chunks, M = load_index()
+        q = np.array(embed([req.query.strip()], "query"), dtype=np.float32)
+        q /= np.linalg.norm(q, axis=1, keepdims=True)
+        scores = (q @ M.T)[0]
+        top = np.argsort(-scores)[: req.top_k]
+        return [{"text": chunks[int(i)], "score": float(scores[int(i)])} for i in top]
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 @app.get("/health")
