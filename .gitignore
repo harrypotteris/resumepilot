@@ -16,3 +16,5 @@ venv/
 .venv/
 node_modules/
 backend/index.json
+
+.vscode/

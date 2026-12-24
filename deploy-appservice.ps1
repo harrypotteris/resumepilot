@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory = $true)][string]$AppName,
-    [string]$Location = "centralindia",
+    [string]$Location = "eastasia",
     [string]$Group = "resumepilot-web-rg"
 )
 $Plan = "resumepilot-plan"
