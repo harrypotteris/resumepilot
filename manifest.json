@@ -4,7 +4,7 @@
   "version": "2.0.0",
   "description": "Auto-scans job application forms and fills them from my resume using RAG.",
   "permissions": ["storage"],
-  "host_permissions": ["http://localhost:8000/*"],
+  "host_permissions": ["http://localhost:8000/*", "https://*.azurewebsites.net/*"],
   "background": { "service_worker": "background.js" },
   "content_scripts": [
     {

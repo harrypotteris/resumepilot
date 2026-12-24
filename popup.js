@@ -15,7 +15,8 @@ document.getElementById('now').onclick = async () => {
   window.close();
 };
 
-fetch('http://localhost:8000/health')
+chrome.storage.local.get(['backendUrl'])
+  .then(({ backendUrl = 'http://localhost:8000' }) => fetch(backendUrl + '/health'))
   .then(r => r.json())
   .then(() => { backend.textContent = 'Backend: running'; backend.className = 'line ok'; })
-  .catch(() => { backend.textContent = 'Backend: NOT running (start uvicorn)'; backend.className = 'line bad'; });
+  .catch(() => { backend.textContent = 'Backend: NOT reachable'; backend.className = 'line bad'; });
