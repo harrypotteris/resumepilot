@@ -1,6 +1,6 @@
 # ResumePilot
 
-A Chrome extension and a FastAPI backend that fill in job application forms from your resume. The extension scans the form, the backend retrieves the most relevant parts of your resume and asks an LLM for answers, and the extension fills the fields. The same retrieval is also exposed as an MCP tool.
+A Chrome extension and a FastAPI backend that fill in job application forms from your resume. The extension scans the form, the backend retrieves the most relevant parts of your resume and asks an LLM for answers, and the extension fills the fields. The same retrieval is also exposed as an MCP tool. The backend runs locally or on Azure App Service, protected by an API key.
 
 Tested on Workday application forms.
 
@@ -19,13 +19,16 @@ resumepilot/
   backend/
     main.py        FastAPI app: /fill, /retrieve, /health
     rag.py         LaTeX cleaning, chunking, local embeddings, search
-    llm.py
+    llm.py         quick test of the NVIDIA chat model
+    requirements.txt
     resume.txt     your resume LaTeX (not committed)
     index.json     generated embedding index (not committed)
     .env           API settings (not committed)
   mcp_server/
     resumepilot_mcp_server.py        MCP server with retries
     test_resumepilot_mcp_server.py   pytest tests
+  deploy-appservice.ps1              Azure App Service deployment
+  deploy.ps1, backend/Dockerfile     container deployment (not yet tested)
 ```
 
 ## Backend setup
@@ -71,9 +74,44 @@ The `mcp<2` pin is needed: the MCP server uses the `FastMCP` API from mcp 1.x.
 2. Click **Load unpacked** and select the project root folder (the one containing `manifest.json`).
 3. Open a job application page, start the extension from its popup, and review the filled fields before submitting.
 
-The extension talks to the backend running locally, so keep the backend running while you use it.
+By default the extension talks to `http://localhost:8000`, so keep the local backend running while you use it. To use a deployed backend, see below.
+
+## Deploy to Azure App Service
+
+Needs the [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli), an Azure subscription, `backend/.env` and `backend/resume.txt`.
+
+```powershell
+az login
+.\deploy-appservice.ps1 -AppName your-unique-name -Location eastasia
+```
+
+The script creates a Linux App Service (B1 plan, Python 3.12), stores the settings, uploads the backend and prints the URL and API key. Choose a region your subscription allows.
+
+Keep the app from idling:
+
+```powershell
+az webapp config set -n your-unique-name -g resumepilot-web-rg --always-on true
+```
+
+Point the extension at it: open the extension's service worker console from `chrome://extensions` and run
+
+```js
+chrome.storage.local.set({ backendUrl: 'https://YOUR-URL', apiKey: 'YOUR-KEY' })
+```
+
+`chrome.storage.local.clear()` switches back to the local backend.
+
+Troubleshooting:
+
+- **Upload returns 504:** the build may still be running. Check `az webapp log deployment show -n your-unique-name -g resumepilot-web-rg`.
+- **`/fill` returns 404 from the model:** your key cannot use that model. Change the `NVIDIA_MODEL` app setting.
+- **Region blocked (`RequestDisallowedByAzure`):** pick another `-Location`.
+
+The plan is billed while it exists, even if the app is stopped. Remove everything with `az group delete -n resumepilot-web-rg`.
 
 ## API
+
+When `APP_KEY` is set, `/fill` and `/retrieve` require it in the `X-API-Key` header.
 
 | Route | Method | Purpose |
 |---|---|---|
@@ -90,7 +128,7 @@ The extension talks to the backend running locally, so keep the backend running 
 - no retry for other 4xx errors, which are the caller's fault
 - readable error messages returned to the MCP client
 
-Settings can be changed with environment variables: `RESUMEPILOT_URL`, `RESUMEPILOT_RETRIEVE_PATH`, `RESUMEPILOT_MAX_ATTEMPTS`, `RESUMEPILOT_BASE_DELAY` and `RESUMEPILOT_TIMEOUT`.
+Settings can be changed with environment variables: `RESUMEPILOT_URL`, `RESUMEPILOT_RETRIEVE_PATH`, `RESUMEPILOT_MAX_ATTEMPTS`, `RESUMEPILOT_BASE_DELAY`, `RESUMEPILOT_TIMEOUT` and `RESUMEPILOT_API_KEY` (needed for a deployed backend).
 
 ### Run it
 
@@ -119,7 +157,9 @@ The six tests use a mocked backend and cover success on the first try, recovery 
 
 ## Privacy
 
-`resume.txt`, `index.json` and `.env` hold personal data and keys, and they are listed in `.gitignore`. Embeddings are computed on your machine. Only the form fields and the retrieved resume chunks are sent to the LLM when you use `/fill`.
+`resume.txt`, `index.json` and `.env` hold personal data and keys, and they are listed in `.gitignore`. Embeddings are computed by the backend, not by an external API. When you use `/fill`, only the form fields and the retrieved resume chunks are sent to the LLM.
+
+If you deploy to Azure, `resume.txt` is uploaded to your App Service and the index is built there. API keys are stored as app settings. Model answers are not logged unless `LOG_ANSWERS=1`.
 
 ## Notes
 
