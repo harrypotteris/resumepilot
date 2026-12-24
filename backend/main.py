@@ -1,8 +1,9 @@
 import os
 import re
 import json
+import secrets
 import numpy as np
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -17,6 +18,17 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Set APP_KEY on any public deployment. When it is unset (local use), no key is needed.
+APP_KEY = os.environ.get("APP_KEY", "")
+if os.environ.get("REQUIRE_KEY") == "1" and not APP_KEY:
+    raise RuntimeError("APP_KEY must be set for this deployment")
+
+
+def check_key(x_api_key: str = Header(default="")):
+    if APP_KEY and not secrets.compare_digest(x_api_key.encode(), APP_KEY.encode()):
+        raise HTTPException(status_code=401, detail="bad or missing API key")
+
 
 SKIP_KINDS = {"file", "checkbox"}
 
@@ -106,7 +118,7 @@ BLOCK = re.compile(
 )
 
 
-@app.post("/fill")
+@app.post("/fill", dependencies=[Depends(check_key)])
 def fill(req: FillRequest):
     items = [(i, f) for i, f in enumerate(req.fields) if f.get("kind") not in SKIP_KINDS]
     if not items:
@@ -134,7 +146,8 @@ def fill(req: FillRequest):
             by_idx[int(a.get("idx"))] = a
         except (TypeError, ValueError):
             pass
-    print("MODEL ANSWERS:", json.dumps(data, ensure_ascii=False)[:3000])
+    if os.environ.get("LOG_ANSWERS") == "1":  # answers contain personal data
+        print("MODEL ANSWERS:", json.dumps(data, ensure_ascii=False)[:3000])
     answers = []
     for i, f in items:
         a = by_idx.get(i, {})
@@ -149,7 +162,7 @@ def fill(req: FillRequest):
     return {"received": len(req.fields), "answers": answers}
 
 
-@app.post("/retrieve")
+@app.post("/retrieve", dependencies=[Depends(check_key)])
 def retrieve(req: RetrieveRequest):
     """Return the resume chunks most similar to the query (used by the MCP server)."""
     try:

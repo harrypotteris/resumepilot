@@ -40,6 +40,8 @@ MAX_ATTEMPTS = int(os.getenv("RESUMEPILOT_MAX_ATTEMPTS", "3"))
 BASE_DELAY = float(os.getenv("RESUMEPILOT_BASE_DELAY", "0.5"))
 TIMEOUT = float(os.getenv("RESUMEPILOT_TIMEOUT", "10"))
 
+API_KEY = os.getenv("RESUMEPILOT_API_KEY", "")
+
 RETRYABLE_STATUS = {429, 500, 502, 503, 504}
 
 
@@ -106,7 +108,7 @@ async def retrieve_resume_facts(query: str, top_k: int = 5) -> dict:
         raise ValueError("top_k must be between 1 and 20")
 
     url = f"{BASE_URL}{RETRIEVE_PATH}"
-    async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+    async with httpx.AsyncClient(timeout=TIMEOUT, headers={"X-API-Key": API_KEY}) as client:
         try:
             results = await post_with_retry(client, url, {"query": query, "top_k": top_k})
         except RetrievalError as exc:
